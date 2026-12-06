@@ -306,11 +306,17 @@ function App() {
 
       try {
         const response = await fetch(`${API_BASE}/auth/me`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(25000)
         });
 
+        if (response.status === 401 || response.status === 403) {
+          clearSession("Session expired. Please log in again.");
+          return;
+        }
+
         if (!response.ok) {
-          throw new Error("Session expired");
+          throw new Error("Session check failed");
         }
 
         const payload = await response.json();
@@ -320,7 +326,9 @@ function App() {
         }
       } catch (_) {
         if (active) {
-          clearSession("Session expired. Please log in again.");
+          setError(
+            "The demo backend is waking up — free hosting sleeps when idle. Give it ~30 seconds, then refresh."
+          );
         }
       } finally {
         if (active) {
@@ -349,7 +357,8 @@ function App() {
 
       try {
         const response = await fetch(`${API_BASE}/dashboard?period=${period}`, {
-          headers: { Authorization: `Bearer ${token}` }
+          headers: { Authorization: `Bearer ${token}` },
+          signal: AbortSignal.timeout(25000)
         });
 
         if (response.status === 401) {
@@ -367,7 +376,13 @@ function App() {
         }
       } catch (fetchError) {
         if (active) {
-          setError(fetchError.message || "Something went wrong");
+          const waking =
+            fetchError.name === "TimeoutError" || fetchError instanceof TypeError;
+          setError(
+            waking
+              ? "The demo backend is waking up — this takes up to 30 seconds on free hosting. Press Refresh in a moment."
+              : fetchError.message || "Something went wrong"
+          );
         }
       } finally {
         if (active) {
@@ -400,8 +415,7 @@ function App() {
     setError(nextError);
   }
 
-  async function handleLoginSubmit(event) {
-    event.preventDefault();
+  async function submitLogin(credentials) {
     setLoginLoading(true);
     setError("");
 
@@ -409,7 +423,8 @@ function App() {
       const response = await fetch(`${API_BASE}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(loginForm)
+        body: JSON.stringify(credentials),
+        signal: AbortSignal.timeout(25000)
       });
 
       const payload = await response.json();
@@ -419,10 +434,25 @@ function App() {
 
       saveSession(payload.token, payload.user);
     } catch (loginError) {
-      setError(loginError.message || "Unable to login");
+      const waking =
+        loginError.name === "TimeoutError" || loginError instanceof TypeError;
+      setError(
+        waking
+          ? "The demo backend is waking up — free hosting sleeps when idle. Wait ~30 seconds and press the button again."
+          : loginError.message || "Unable to login"
+      );
     } finally {
       setLoginLoading(false);
     }
+  }
+
+  function handleLoginSubmit(event) {
+    event.preventDefault();
+    submitLogin(loginForm);
+  }
+
+  function handleDemoLogin() {
+    submitLogin({ email: "admin@shopadmin.com", password: "Admin@123" });
   }
 
   if (authLoading) {
@@ -537,9 +567,10 @@ function App() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setLoginForm({ email: "admin@shopadmin.com", password: "Admin@123" })}
+                onClick={handleDemoLogin}
+                disabled={loginLoading}
               >
-                Autofill
+                {loginLoading ? "Opening…" : "Open demo →"}
               </button>
             </div>
           </div>
